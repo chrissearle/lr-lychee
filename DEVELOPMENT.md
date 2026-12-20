@@ -539,8 +539,23 @@ exist and the upload is silently dropped, no photo is added to the album, and th
 the album at one photo and `PATCH /Photo` on its `expected_id` returned 404.
 
 So `uploadPhoto` treats `expected_id` as a *candidate*: it polls `Album::photos` and
-returns it only once that id actually appears, falling back to filename matching
-otherwise. Matching on id is far more reliable than on filename, because...
+returns it only once that id actually appears. When `expected_id` is present, filename
+matching is only accepted for a photo that did **not** exist before this upload (not
+in `knownIds`); if neither appears after all retries, the upload fails rather than
+risking the wrong id. The "new photo not in known IDs" heuristic runs **only when
+Lychee returned no `expected_id`** — with an `expected_id` it will pick up another
+rendition's queued upload while ours is still processing, shifting IDs across the
+whole batch. (That batch-wide shift is what happened on 2026-12-19: `AJR_3123`
+adopted `P1010654`'s upload, `AJR_3249` adopted `AJR_3123`'s, etc.)
+
+A related Lightroom constraint: `AgRemotePhoto` has a
+`UNIQUE(collection, remoteId)` index. Calling `rendition:recordPublishedPhotoId(id)`
+with an id already recorded for a different photo in the same collection is silently
+ignored, leaving the photo stuck in Modified Photos to Re-Publish (`photoNeedsUpdating`
+stays 1) while `recordPublishedPhotoUrl` still updates the URL. Keeping upload IDs
+unique per rendition is therefore essential.
+
+Matching on id is far more reliable than on filename, because...
 
 **Photos come back with `original_name: null`** and the filename in `title`. The
 `original_name or title` fallback in `findPhotoByFilename` is load-bearing, not
@@ -584,10 +599,17 @@ Many old collections don't have a stored `remoteId`. The `resolveRemoteId` funct
 
 ### Duplicate Detection
 
+Lychee's `Album::photos` endpoint is paginated at 100 photos per page
+(`{ photos, current_page, last_page, per_page, total }`). Album reads must use
+`getAlbumPhotosAll()`, which walks every page; `getAlbumPhotos()` alone only sees
+page 1 and silently misses photos in larger albums. This applies to upload lookup,
+duplicate checks, the known-photo set, and the album-settings header picker.
+
 Before uploading, check if a photo with the same filename already exists in the album:
 
-1. Refresh album data via `getAlbumPhotos()` (not `getAlbumDetails` - `Album::head`
-   carries no photos)
+1. Use the in-memory album photo cache built from `getAlbumPhotosAll()` at publish
+   start (not `getAlbumDetails` - `Album::head` carries no photos; and not a per-rendition
+   refetch). Uploads/deletions during the publish update this cache.
 2. Use `findPhotoByFilename()` to match by `original_name` or `title`
 3. Matching is normalized (case-insensitive, special chars stripped)
 4. If found, skip upload and use the existing photo's ID

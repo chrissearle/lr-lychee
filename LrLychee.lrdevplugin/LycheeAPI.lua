@@ -629,6 +629,57 @@ function LycheeAPI.getAlbumPhotos(settings, albumId, page)
     return response, nil
 end
 
+-- Get all photos in an album, walking every page of Album::photos.
+-- The endpoint returns at most 100 photos per page (per_page), and albums can
+-- easily exceed that. Anything that needs to *find* a photo in an album (upload
+-- lookup, duplicate check, known-photo set) must use this rather than
+-- getAlbumPhotos(), which only sees the first page.
+-- Returns aggregated { photos: [...], current_page, last_page, per_page, total } or nil, err
+function LycheeAPI.getAlbumPhotosAll(settings, albumId)
+    local allPhotos = {}
+    local page = 1
+    local firstResponse
+    local lastPage = 1
+
+    while true do
+        local response, err = LycheeAPI.getAlbumPhotos(settings, albumId, page)
+        if not response then
+            return nil, err
+        end
+        if type(response) ~= 'table' then
+            return nil, 'Invalid album photos response'
+        end
+        if page == 1 then
+            firstResponse = response
+        end
+
+        local photos = response.photos or {}
+        for _, photo in ipairs(photos) do
+            table.insert(allPhotos, photo)
+        end
+
+        lastPage = tonumber(response.last_page) or page
+        if lastPage > 1 then
+            logger:info('Fetched album page ' .. page .. '/' .. lastPage .. ' (' .. #photos .. ' photos)')
+        end
+
+        -- Stop at the last reported page, or on an empty page (defensive against
+        -- a server that keeps reporting more pages but returns nothing).
+        if page >= lastPage or #photos == 0 then
+            break
+        end
+        page = page + 1
+    end
+
+    return {
+        photos = allPhotos,
+        current_page = 1,
+        last_page = lastPage,
+        per_page = firstResponse and firstResponse.per_page or #allPhotos,
+        total = firstResponse and firstResponse.total or #allPhotos,
+    }, nil
+end
+
 -- Normalize filename for comparison (remove special chars, lowercase)
 local function normalizeFilename(name)
     if not name then return '' end
@@ -638,51 +689,72 @@ local function normalizeFilename(name)
     return base:gsub('[%s%(%%)_%-]', ''):lower()
 end
 
--- Find a photo in album by original filename
--- Also accessible as LycheeAPI.findPhotoByFilename for external use
--- albumData is the response from getAlbumPhotos: { photos: [...] }
-local function findPhotoByFilename(albumData, targetFilename)
-    local photos = albumData.photos
+-- Filename by which a Lychee photo is known to us: original_name when present,
+-- otherwise title (uploads arrive with original_name null and filename in title).
+local function photoFilename(photo)
+    local originalName = photo.original_name or ''
+    if originalName ~= '' then
+        return originalName
+    end
+    return photo.title or ''
+end
+
+-- Does this photo match targetFilename? Exact match first, then
+-- extension-insensitive, then normalized (spaces, parens, case).
+local function photoMatchesFilename(photo, targetFilename, normalizedTarget)
+    local nameToCheck = photoFilename(photo)
+    if nameToCheck == targetFilename then
+        return true
+    end
+    local baseName = targetFilename:match('(.+)%.[^.]+$') or targetFilename
+    local photoBaseName = nameToCheck:match('(.+)%.[^.]+$') or nameToCheck
+    if photoBaseName == baseName then
+        return true
+    end
+    return normalizeFilename(nameToCheck) == normalizedTarget
+end
+
+-- Find all photos in album matching targetFilename. Normally 0 or 1, but prior
+-- failed publishes could have uploaded the same filename more than once, leaving
+-- duplicate copies in the album.
+-- Returns an array of photo tables (possibly empty).
+function LycheeAPI.findPhotosByFilename(albumData, targetFilename)
+    local photos = albumData and albumData.photos
     if not photos then
         logger:warn('No photos in album data')
-        return nil
+        return {}
     end
 
     logger:info('Searching for: ' .. targetFilename)
     logger:info('Album has ' .. #photos .. ' photos')
 
     local normalizedTarget = normalizeFilename(targetFilename)
+    local matches = {}
 
     for i, photo in ipairs(photos) do
         local photoName = photo.original_name or ''
         local photoTitle = photo.title or ''
         logger:info('Photo ' .. i .. ': id=' .. tostring(photo.id) .. ', original_name=' .. photoName .. ', title=' .. photoTitle)
-
-        -- Check original_name or title against our filename
-        local nameToCheck = photoName ~= '' and photoName or photoTitle
-
-        -- Exact match first
-        if nameToCheck == targetFilename then
-            return photo.id
+        if photoMatchesFilename(photo, targetFilename, normalizedTarget) then
+            table.insert(matches, photo)
         end
+    end
 
-        -- Try without extension
-        local baseName = targetFilename:match('(.+)%.[^.]+$') or targetFilename
-        local photoBaseName = nameToCheck:match('(.+)%.[^.]+$') or nameToCheck
-        if photoBaseName == baseName then
-            return photo.id
-        end
+    return matches
+end
 
-        -- Try normalized comparison (handles spaces, parentheses, etc.)
-        if normalizeFilename(nameToCheck) == normalizedTarget then
-            return photo.id
-        end
+-- Find a photo in album by original filename, returning the first match's id.
+-- Also accessible as LycheeAPI.findPhotoByFilename for external use
+-- albumData is the response from getAlbumPhotos: { photos: [...] }
+local function findPhotoByFilename(albumData, targetFilename)
+    local matches = LycheeAPI.findPhotosByFilename(albumData, targetFilename)
+    if #matches > 0 then
+        return matches[1].id
     end
 
     -- Do NOT use a fallback here - if we can't find the photo by filename,
     -- return nil so the caller can retry. Using a fallback when uploading
     -- multiple photos would assign the wrong ID to the wrong photo.
-
     return nil
 end
 
@@ -793,7 +865,7 @@ function LycheeAPI.uploadPhoto(settings, filePath, albumId, knownPhotoIds)
             LrTasks.sleep(3) -- Longer wait between retries
         end
 
-        albumData, albumErr = LycheeAPI.getAlbumPhotos(settings, albumIdStr)
+        albumData, albumErr = LycheeAPI.getAlbumPhotosAll(settings, albumIdStr)
         if not albumData then
             logger:warn('Album fetch attempt ' .. attempt .. ' failed: ' .. (albumErr or 'unknown'))
         else
@@ -819,30 +891,49 @@ function LycheeAPI.uploadPhoto(settings, filePath, albumId, knownPhotoIds)
                 end
             end
 
-            -- Otherwise try to find by filename
-            photoId = findPhotoByFilename(albumData, fileName)
-            if photoId then
-                logger:info('Found photo ID by filename: ' .. photoId)
-                return { id = photoId }, nil
-            end
-
-            -- Look for a photo ID that we haven't seen before (not in knownIds)
-            -- This handles the case where Lychee doesn't preserve the original filename
-            local newPhotoId = nil
-            local newPhotoTime = nil
-            for _, photo in ipairs(photos) do
-                if photo.id and not knownIds[photo.id] then
-                    local createdAt = photo.created_at or ''
-                    -- If multiple new photos, pick the one with the newest timestamp
-                    if newPhotoId == nil or createdAt > (newPhotoTime or '') then
-                        newPhotoId = photo.id
-                        newPhotoTime = createdAt
+            -- Find by filename. When we have an expected_id, only accept a match
+            -- that did not already exist before this upload (not in knownIds):
+            -- otherwise an older same-named copy or another rendition's
+            -- just-uploaded photo could be adopted as this upload's ID. If no
+            -- such match appears, fail rather than risk assigning the wrong ID.
+            local matches = LycheeAPI.findPhotosByFilename(albumData, fileName)
+            local chosenMatch
+            if not expectedId then
+                chosenMatch = matches[1]
+            else
+                for _, match in ipairs(matches) do
+                    if match.id and not knownIds[match.id] then
+                        chosenMatch = match
+                        break
                     end
                 end
             end
-            if newPhotoId then
-                logger:info('Found new photo not in known IDs: ' .. newPhotoId)
-                return { id = newPhotoId }, nil
+            if chosenMatch and chosenMatch.id then
+                logger:info('Found photo ID by filename: ' .. chosenMatch.id)
+                return { id = chosenMatch.id }, nil
+            end
+
+            -- Legacy fallback only when Lychee did not return an expected_id.
+            -- With an expected_id this heuristic is unsafe: during a batch it
+            -- picks up another rendition's queued upload while ours is still
+            -- processing, shifting IDs across photos.
+            if not expectedId then
+                local newPhotoId = nil
+                local newPhotoTime = nil
+                for _, photo in ipairs(photos) do
+                    if photo.id and not knownIds[photo.id] then
+                        local createdAt = photo.created_at or ''
+                        -- If multiple new photos, pick the one with the newest timestamp
+                        if newPhotoId == nil or createdAt > (newPhotoTime or '') then
+                            newPhotoId = photo.id
+                            newPhotoTime = createdAt
+                        end
+                    end
+                end
+                if newPhotoId then
+                    logger:info('Found new photo not in known IDs: ' .. newPhotoId)
+                    return { id = newPhotoId }, nil
+                end
             end
 
             logger:info('Photo not found in album yet, will retry...')

@@ -503,12 +503,40 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
     -- 2. Preserve existing metadata when updating (e.g., don't blank title if user only changed caption)
     local knownPhotoIds = {}
     local knownPhotoData = {}  -- Lookup table by photo ID
-    local albumPhotos = LycheeAPI.getAlbumPhotos(publishSettings, albumId)
+    local albumPhotos = LycheeAPI.getAlbumPhotosAll(publishSettings, albumId)
+
+    -- Local in-memory copy of the album's photos for duplicate checks. Fetching
+    -- every page once per publish is much cheaper than re-fetching per rendition;
+    -- uploads and deletions made during this publish update this list.
+    local albumPhotoCache = { photos = {} }
+
+    local function rememberUploadedPhoto(photoId, fileName)
+        if not photoId then return end
+        for _, photo in ipairs(albumPhotoCache.photos) do
+            if photo.id == photoId then return end
+        end
+        local entry = { id = photoId, title = fileName or '' }
+        table.insert(albumPhotoCache.photos, entry)
+        if not knownPhotoData[photoId] then
+            knownPhotoData[photoId] = entry
+        end
+    end
+
+    local function forgetAlbumPhoto(photoId)
+        for idx, photo in ipairs(albumPhotoCache.photos) do
+            if photo.id == photoId then
+                table.remove(albumPhotoCache.photos, idx)
+                break
+            end
+        end
+    end
+
     if albumPhotos and albumPhotos.photos then
         for _, photo in ipairs(albumPhotos.photos) do
             if photo.id then
                 table.insert(knownPhotoIds, photo.id)
                 knownPhotoData[photo.id] = photo
+                table.insert(albumPhotoCache.photos, photo)
                 logger:info('Known photo ID in album: ' .. photo.id)
             end
         end
@@ -545,16 +573,14 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
             local caption = photo:getFormattedMetadata('caption')
 
             -- Helper: check if a photo with this filename already exists in the album.
+            -- Uses the local cache (which includes photos uploaded earlier in this
+            -- batch) instead of re-fetching every page for every rendition.
             -- Returns the photo ID if found, nil otherwise.
             local function findDuplicateInAlbum(fileName)
-                -- Refresh album data to catch recently-uploaded photos
-                local freshAlbumData = LycheeAPI.getAlbumPhotos(publishSettings, albumId)
-                if freshAlbumData then
-                    local matchId = LycheeAPI.findPhotoByFilename(freshAlbumData, fileName)
-                    if matchId then
-                        logger:info('Found existing photo in album matching "' .. fileName .. '": ' .. matchId)
-                        return matchId
-                    end
+                local matchId = LycheeAPI.findPhotoByFilename(albumPhotoCache, fileName)
+                if matchId then
+                    logger:info('Found existing photo in album matching "' .. fileName .. '": ' .. matchId)
+                    return matchId
                 end
                 return nil
             end
@@ -660,6 +686,7 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
 
                         if uploadResult and uploadResult.id then
                             table.insert(knownPhotoIds, uploadResult.id)
+                            rememberUploadedPhoto(uploadResult.id, photoName)
                             clearPhotoHash(existingPhotoId)
                             storePhotoHash(uploadResult.id, fileHash(photoPath))
                             rendition:recordPublishedPhotoId(uploadResult.id)
@@ -731,12 +758,14 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
                                     break
                                 end
                             end
+                            forgetAlbumPhoto(existingPhotoId)
 
                             local uploadResult, uploadErr = LycheeAPI.uploadPhoto(publishSettings, photoPath, albumId, knownPhotoIds)
 
                             if uploadResult and uploadResult.id then
                                 -- Add to known IDs for subsequent uploads
                                 table.insert(knownPhotoIds, uploadResult.id)
+                                rememberUploadedPhoto(uploadResult.id, photoName)
                                 clearPhotoHash(existingPhotoId)
                                 storePhotoHash(uploadResult.id, renderedHash)
                                 rendition:recordPublishedPhotoId(uploadResult.id)
@@ -773,6 +802,7 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
                 if uploadResult and uploadResult.id then
                     -- Add to known IDs for subsequent uploads
                     table.insert(knownPhotoIds, uploadResult.id)
+                    rememberUploadedPhoto(uploadResult.id, photoName)
                     -- Remember what we uploaded, so a later re-publish can tell an image
                     -- edit from a metadata-only change
                     storePhotoHash(uploadResult.id, fileHash(photoPath))
@@ -1429,7 +1459,7 @@ function publishServiceProvider.viewForCollectionSettings(f, publishSettings, in
                 local albumSorting = editable.album_sorting or {}
 
                 -- Fetch photos separately (Album::head doesn't include them)
-                local albumPhotos = LycheeAPI.getAlbumPhotos(publishSettings, remoteId)
+                local albumPhotos = LycheeAPI.getAlbumPhotosAll(publishSettings, remoteId)
                 local photos = (albumPhotos and albumPhotos.photos) or {}
                 collectionSettings.header_items = buildHeaderItems(photos)
                 logger:info('Loaded ' .. #photos .. ' photos for header selection')
@@ -1554,7 +1584,7 @@ function publishServiceProvider.viewForCollectionSetSettings(f, publishSettings,
                 local albumSorting = editable.album_sorting or {}
 
                 -- Fetch photos separately (Album::head doesn't include them)
-                local albumPhotos = LycheeAPI.getAlbumPhotos(publishSettings, remoteId)
+                local albumPhotos = LycheeAPI.getAlbumPhotosAll(publishSettings, remoteId)
                 local photos = (albumPhotos and albumPhotos.photos) or {}
                 collectionSettings.header_items = buildHeaderItems(photos)
 
