@@ -633,6 +633,41 @@ The `knownPhotoIds` array tracks IDs of photos already in the album. This preven
 
 ---
 
+### Album Reconcile (Match Remote Photos)
+
+`LycheeReconcile.lua`, installed as **Library → Plug-in Extras → Reconcile Lychee
+Album** via `LrLibraryMenuItems` in `Info.lua`, reconciles the active published
+collection against the remote Lychee album. Publish never deletes remote photos;
+cleanup happens only here, after confirmation.
+
+1. Verifies the active collection belongs to this plugin
+   (`collection:getService():getPluginId()`).
+2. Reads all local collection photos (`LrPublishedCollection:getPhotos()`) and their
+   publication records (`getPublishedPhotos()`), plus every remote page via
+   `getAlbumPhotosAll()`.
+3. Matching uses **both** local filename and Lightroom title against remote
+   `original_name`/`title`, normalized. Pass 1 keeps a valid existing Lightroom
+   `remoteId` when that remote photo's filename/title matches the local photo (so
+   titled photos and virtual copies with distinct IDs stay intact). Pass 2 matches
+   remaining local photos by filename/title to unclaimed remote photos, handling
+   shifted IDs. Each remote photo can be claimed by at most one local photo; ambiguous
+   matches are reported and left untouched.
+4. Remote duplicates are removed only when every copy has the same non-null Lychee
+   checksum (identical bytes). Same-name copies with different checksums are reported
+   as ambiguous and left untouched, since they may be distinct photos sharing a title.
+5. Remote ID/URL mismatches are repaired inside `catalog:withWriteAccessDo` gates on
+   `LrPublishedPhoto` (`setRemoteId`, `setRemoteUrl`). Lightroom buffers changes until
+   a gate completes, so phase 1 (its own gate) moves all changing IDs — including
+   `missingOnline` rows whose old IDs could collide with another photo's target — to
+   unique temporary IDs; phase 2 assigns final IDs/URLs, adopts existing remote photos
+   via `addPhotoByRemoteId(..., true)`, and calls `setEditedFlag(true)` for
+   `missingOnline`. If phase 2 fails, a rollback gate restores the original IDs/URLs.
+6. Photos whose mapping was repaired but were already flagged modified stay flagged;
+   the next publish processes them normally with the corrected unique ID.
+
+Known follow-up: the stored-hash helpers still exist in both the publish provider and
+Reconcile; they could move to a shared module/LycheeAPI.
+
 ## Known follow-ups
 
 Both are viable now that the SDK API Reference is in `docs/`; neither is urgent.
