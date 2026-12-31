@@ -571,8 +571,8 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
             local caption = photo:getFormattedMetadata('caption')
 
             -- Helper: check if a photo with this filename already exists in the album.
-            -- Uses the local cache (which includes photos uploaded earlier in this
-            -- batch) instead of re-fetching every page for every rendition.
+            -- Uses the local cache of photos that were there before this publish (not
+            -- ones uploaded during it) instead of re-fetching every page per rendition.
             -- Returns the photo ID if found, nil otherwise.
             local function findDuplicateInAlbum(fileName)
                 local matchId = LycheeAPI.findPhotoByFilename(albumPhotoCache, fileName)
