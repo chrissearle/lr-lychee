@@ -202,6 +202,11 @@ Run **before 6.7**, which destroys the set. Test Album A = Sunset, Ocean, Rings.
 | 8.6 | Set gallery_url with a trailing slash, publish | — | URLs correct, no double slash |
 | 8.7 | Album with more than 100 photos: add one new photo and publish | any photo already in a 100+ album | Upload succeeds; log shows `Fetched album page 1/N … N/N`; no "could not find photo ID" error |
 | 8.8 | Simulated album fetch failure on page 2 while republishing | published photo in a 100+ album | Publish stops with "Album Error" dialog; nothing deleted or re-uploaded |
+| 8.9 | Two distinct photos share the same Lightroom title (e.g. both titled "Oslo") | two different test images | Both upload and remain in the album with distinct IDs; nothing deleted |
+| 8.10 | Two virtual copies of the same master in one collection | create a virtual copy, publish both | Both published/adopted without a duplicate-ID error and without deleting either; no `UNIQUE constraint failed` |
+| 8.11 | Run **Library → Plug-in Extras → Reconcile Lychee Album** on a healthy album | — | Reports "Everything is in sync", local/remote counts match, 0 mismatches/duplicates/missing/orphans |
+| 8.12 | Same-name remote copies with different checksums | manually upload two copies of a file, edit metadata on one and upload | Reconcile reports them as ambiguous same-name copies and does **not** delete either |
+| 8.13 | Select a non-Lychee published collection and run Reconcile | — | Reports that the collection belongs to a different publish service; no changes |
 
 ---
 
@@ -266,3 +271,5 @@ afterwards.
 - [ ] Deleting a collection removes its Lychee album (9.2), and "leave photos" keeps it (9.3)
 - [ ] Special characters in filename (6.3 / 8.5)
 - [ ] Album over 100 photos finds newly uploaded photo, and fetch failure stops publish (8.7, 8.8)
+- [ ] Same-title and virtual-copy photos both publish, nothing deleted (8.9, 8.10)
+- [ ] Reconcile reports in-sync on healthy album and does not delete ambiguous copies (8.11, 8.12)

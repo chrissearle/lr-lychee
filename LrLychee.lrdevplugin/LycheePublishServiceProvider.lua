@@ -68,25 +68,16 @@ local function clearSetAlbumId(localCollectionId)
     LrPrefs.prefsForPlugin()['setalbum_' .. tostring(localCollectionId)] = nil
 end
 
--- Remember the MD5 of the file we last uploaded for a given Lychee photo, so a
--- re-publish can tell "the image changed" from "only metadata changed".
+-- Render-hash prefs live in LycheeAPI so Reconcile can share them.
 --
 -- The SDK gives us no usable signal for this inside processRenderedPhotos:
 -- rendition.publishedPhoto is nil, rendition.wasEditedSinceLastPublish is not a real
 -- property, and the catalog route (getPublishServices -> getPublishedPhotos ->
 -- getEditedFlag) yields from inside the read-access block, so it cannot be guarded
 -- with pcall. Hashing the rendered file is self-contained and needs no SDK support.
-local function storePhotoHash(photoId, hash)
-    LrPrefs.prefsForPlugin()['hash_' .. tostring(photoId)] = hash
-end
-
-local function getPhotoHash(photoId)
-    return LrPrefs.prefsForPlugin()['hash_' .. tostring(photoId)]
-end
-
-local function clearPhotoHash(photoId)
-    LrPrefs.prefsForPlugin()['hash_' .. tostring(photoId)] = nil
-end
+local storePhotoHash = LycheeAPI.storePhotoHash
+local getPhotoHash = LycheeAPI.getPhotoHash
+local clearPhotoHash = LycheeAPI.clearPhotoHash
 
 -- Offset (1-based) of the JPEG SOS marker - where compressed image data begins.
 -- Everything before it is metadata and coding tables. Lightroom writes title and

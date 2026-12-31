@@ -18,5 +18,12 @@ return {
         file = 'LycheePublishServiceProvider.lua',
     },
 
+    LrLibraryMenuItems = {
+        {
+            title = 'Reconcile Lychee Album',
+            file = 'LycheeReconcile.lua',
+        },
+    },
+
     VERSION = { major = 1, minor = 2, revision = 1, build = 0 },
 }

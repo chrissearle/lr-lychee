@@ -55,6 +55,27 @@ settings are held until the first publish creates the album.
 Collection sets have the same dialog, and their settings apply to **that set's album
 only** — they do not cascade to albums beneath it.
 
+### Reconcile album (match local photos to remote photos)
+
+Select a published Lychee collection in **Publish Services**, then choose
+**Library → Plug-in Extras → Reconcile Lychee Album**.
+
+It compares the local collection with all pages of the remote Lychee album, matching by
+local filename and Lightroom title against remote `original_name`/`title`, and reports:
+
+- remote ID/URL mismatches between Lightroom's record and the actual remote photo
+- byte-identical duplicate remote copies (same Lychee checksum) to remove
+- ambiguous same-name remote copies with different checksums (reported, left untouched)
+- local photos missing from the album (marked for republish)
+- local photos with no publication record yet
+- ambiguous local matches and remote photos with no local match (reported, left untouched)
+
+After confirmation it repairs the mismatched remote IDs/URLs in Lightroom (safely
+rotating IDs where they have shifted between photos, with rollback if the second write
+fails), adopts existing remote photos where possible, and marks missing photos for
+republish. Publishing itself never deletes remote photos. Click **Publish** afterwards
+to upload anything marked for republish.
+
 ### What does not work
 
 These are known limitations, most of them imposed by the Lightroom SDK rather than by
