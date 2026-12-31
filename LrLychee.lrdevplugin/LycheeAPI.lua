@@ -8,6 +8,7 @@ local LrHttp = import 'LrHttp'
 local LrPathUtils = import 'LrPathUtils'
 local LrLogger = import 'LrLogger'
 local LrTasks = import 'LrTasks'
+local LrPrefs = import 'LrPrefs'
 
 local logger = LrLogger('LycheePlugin')
 logger:enable('logfile')
@@ -1224,6 +1225,24 @@ function LycheeAPI.updateProtectionPolicy(settings, albumId, policyData)
     end
 
     return true, nil
+end
+
+-- Remember the MD5 of the file last uploaded for a given Lychee photo, so a
+-- re-publish can tell "the image changed" from "only metadata changed". Shared
+-- by the publish provider and Reconcile.
+function LycheeAPI.storePhotoHash(photoId, hash)
+    if not photoId or photoId == '' then return end
+    LrPrefs.prefsForPlugin()['hash_' .. tostring(photoId)] = hash
+end
+
+function LycheeAPI.getPhotoHash(photoId)
+    if not photoId or photoId == '' then return nil end
+    return LrPrefs.prefsForPlugin()['hash_' .. tostring(photoId)]
+end
+
+function LycheeAPI.clearPhotoHash(photoId)
+    if not photoId or photoId == '' then return end
+    LrPrefs.prefsForPlugin()['hash_' .. tostring(photoId)] = nil
 end
 
 -- Expose filename helpers for use by the publish service provider / reconcile

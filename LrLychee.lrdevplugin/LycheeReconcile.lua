@@ -11,7 +11,6 @@ local LrDialogs = import 'LrDialogs'
 local LrFunctionContext = import 'LrFunctionContext'
 local LrPathUtils = import 'LrPathUtils'
 local LrLogger = import 'LrLogger'
-local LrPrefs = import 'LrPrefs'
 
 local LycheeAPI = require 'LycheeAPI'
 
@@ -26,15 +25,8 @@ local function galleryUrl(settings, albumId, photoId)
     return base .. '/gallery/' .. tostring(albumId) .. '/' .. tostring(photoId)
 end
 
-local function getStoredHash(photoId)
-    if not photoId or photoId == '' then return nil end
-    return LrPrefs.prefsForPlugin()['hash_' .. tostring(photoId)]
-end
-
-local function clearStoredHash(photoId)
-    if not photoId or photoId == '' then return end
-    LrPrefs.prefsForPlugin()['hash_' .. tostring(photoId)] = nil
-end
+local getStoredHash = LycheeAPI.getPhotoHash
+local clearStoredHash = LycheeAPI.clearPhotoHash
 
 local function addKey(keys, seen, name)
     if not name or name == '' then return end

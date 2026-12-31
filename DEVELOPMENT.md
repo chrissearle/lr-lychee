@@ -665,9 +665,6 @@ cleanup happens only here, after confirmation.
 6. Photos whose mapping was repaired but were already flagged modified stay flagged;
    the next publish processes them normally with the corrected unique ID.
 
-Known follow-up: the stored-hash helpers still exist in both the publish provider and
-Reconcile; they could move to a shared module/LycheeAPI.
-
 ## Known follow-ups
 
 Both are viable now that the SDK API Reference is in `docs/`; neither is urgent.
