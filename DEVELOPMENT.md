@@ -603,13 +603,17 @@ Lychee's `Album::photos` endpoint is paginated at 100 photos per page
 (`{ photos, current_page, last_page, per_page, total }`). Album reads must use
 `getAlbumPhotosAll()`, which walks every page; `getAlbumPhotos()` alone only sees
 page 1 and silently misses photos in larger albums. This applies to upload lookup,
-duplicate checks, the known-photo set, and the album-settings header picker.
+duplicate checks, the known-photo set, and the album-settings header picker. A page
+missing its `photos` table, or a failed page fetch, returns an error; `publish`
+stops with an Album Error dialog rather than treating the album as empty (which
+would make every photo look relocated and cause delete/re-upload).
 
 Before uploading, check if a photo with the same filename already exists in the album:
 
 1. Use the in-memory album photo cache built from `getAlbumPhotosAll()` at publish
    start (not `getAlbumDetails` - `Album::head` carries no photos; and not a per-rendition
-   refetch). Uploads/deletions during the publish update this cache.
+   refetch). Deletions during the publish remove entries from this cache; uploads are
+   not added (two different files can share a filename and both must upload).
 2. Use `findPhotoByFilename()` to match by `original_name` or `title`
 3. Matching is normalized (case-insensitive, special chars stripped)
 4. If found, skip upload and use the existing photo's ID

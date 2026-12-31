@@ -200,6 +200,8 @@ Run **before 6.7**, which destroys the set. Test Album A = Sunset, Ocean, Rings.
 | 8.4 | Delete a photo manually in the Lychee UI, then re-publish | **Ocean** in Test Album A | Re-uploaded cleanly, no error dialog |
 | 8.5 | Special characters in filename | **Tromsø** | Covered by 6.3 — upload succeeds and URL is correct |
 | 8.6 | Set gallery_url with a trailing slash, publish | — | URLs correct, no double slash |
+| 8.7 | Album with more than 100 photos: add one new photo and publish | any photo already in a 100+ album | Upload succeeds; log shows `Fetched album page 1/N … N/N`; no "could not find photo ID" error |
+| 8.8 | Simulated album fetch failure on page 2 while republishing | published photo in a 100+ album | Publish stops with "Album Error" dialog; nothing deleted or re-uploaded |
 
 ---
 
@@ -263,3 +265,4 @@ afterwards.
 - [ ] Removing a photo in LR removes it from that Lychee album (9.1)
 - [ ] Deleting a collection removes its Lychee album (9.2), and "leave photos" keeps it (9.3)
 - [ ] Special characters in filename (6.3 / 8.5)
+- [ ] Album over 100 photos finds newly uploaded photo, and fetch failure stops publish (8.7, 8.8)

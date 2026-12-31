@@ -653,7 +653,12 @@ function LycheeAPI.getAlbumPhotosAll(settings, albumId)
             firstResponse = response
         end
 
-        local photos = response.photos or {}
+        local photos = response.photos
+        if type(photos) ~= 'table' then
+            -- e.g. an error body such as {"message":"Too Many Attempts."}
+            -- must not be treated as an empty last page (partial album).
+            return nil, response.message or 'Invalid album photos response (missing photos)'
+        end
         for _, photo in ipairs(photos) do
             table.insert(allPhotos, photo)
         end

@@ -503,24 +503,22 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
     -- 2. Preserve existing metadata when updating (e.g., don't blank title if user only changed caption)
     local knownPhotoIds = {}
     local knownPhotoData = {}  -- Lookup table by photo ID
-    local albumPhotos = LycheeAPI.getAlbumPhotosAll(publishSettings, albumId)
+    local albumPhotos, albumPhotosErr = LycheeAPI.getAlbumPhotosAll(publishSettings, albumId)
+    if not albumPhotos then
+        -- Without the current album contents every already-published photo looks
+        -- like it belongs to a different album, causing needless delete/re-upload.
+        LrDialogs.message('Album Error',
+            'Could not read the album from Lychee, so nothing was published: ' ..
+            (albumPhotosErr or 'unknown error'), 'critical')
+        return
+    end
 
     -- Local in-memory copy of the album's photos for duplicate checks. Fetching
     -- every page once per publish is much cheaper than re-fetching per rendition;
-    -- uploads and deletions made during this publish update this list.
+    -- deletions made during this publish remove entries from this list. Uploads
+    -- are deliberately not added: two different files can share a filename (e.g.
+    -- from different folders or with Lightroom titles), and both must upload.
     local albumPhotoCache = { photos = {} }
-
-    local function rememberUploadedPhoto(photoId, fileName)
-        if not photoId then return end
-        for _, photo in ipairs(albumPhotoCache.photos) do
-            if photo.id == photoId then return end
-        end
-        local entry = { id = photoId, title = fileName or '' }
-        table.insert(albumPhotoCache.photos, entry)
-        if not knownPhotoData[photoId] then
-            knownPhotoData[photoId] = entry
-        end
-    end
 
     local function forgetAlbumPhoto(photoId)
         for idx, photo in ipairs(albumPhotoCache.photos) do
@@ -531,7 +529,7 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
         end
     end
 
-    if albumPhotos and albumPhotos.photos then
+    if albumPhotos.photos then
         for _, photo in ipairs(albumPhotos.photos) do
             if photo.id then
                 table.insert(knownPhotoIds, photo.id)
@@ -686,7 +684,6 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
 
                         if uploadResult and uploadResult.id then
                             table.insert(knownPhotoIds, uploadResult.id)
-                            rememberUploadedPhoto(uploadResult.id, photoName)
                             clearPhotoHash(existingPhotoId)
                             storePhotoHash(uploadResult.id, fileHash(photoPath))
                             rendition:recordPublishedPhotoId(uploadResult.id)
@@ -765,7 +762,6 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
                             if uploadResult and uploadResult.id then
                                 -- Add to known IDs for subsequent uploads
                                 table.insert(knownPhotoIds, uploadResult.id)
-                                rememberUploadedPhoto(uploadResult.id, photoName)
                                 clearPhotoHash(existingPhotoId)
                                 storePhotoHash(uploadResult.id, renderedHash)
                                 rendition:recordPublishedPhotoId(uploadResult.id)
@@ -802,7 +798,6 @@ function publishServiceProvider.processRenderedPhotos(functionContext, exportCon
                 if uploadResult and uploadResult.id then
                     -- Add to known IDs for subsequent uploads
                     table.insert(knownPhotoIds, uploadResult.id)
-                    rememberUploadedPhoto(uploadResult.id, photoName)
                     -- Remember what we uploaded, so a later re-publish can tell an image
                     -- edit from a metadata-only change
                     storePhotoHash(uploadResult.id, fileHash(photoPath))
